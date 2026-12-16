@@ -9,9 +9,9 @@ const i18n = {
     zoomLevel: "Сила приближения (Зум)",
     pause: "Пауза / Старт",
     export: "Сохранить видео",
-    recording: "Запись... Дождитесь конца ролика",
-    saved: "Готово! Файл скачан на телефон",
-    noFaceApi: "Трекинг лица запущен (режим центрального фокуса)"
+    recording: "Идет запись... Не сворачивайте окно",
+    saved: "Готово! Видео сохранено в Загрузки",
+    errRec: "Ошибка записи: ваш браузер не поддерживает экспорт"
   },
   en: {
     uploadHint: "Select a video from your gallery to edit",
@@ -23,9 +23,9 @@ const i18n = {
     zoomLevel: "Zoom Magnification",
     pause: "Pause / Play",
     export: "Export Video",
-    recording: "Rendering... Wait until video ends",
-    saved: "Done! Video saved to device",
-    noFaceApi: "Face tracking active (smart center focus)"
+    recording: "Recording... Keep this tab open",
+    saved: "Done! Video saved to Downloads",
+    errRec: "Export error: unsupported format in this browser"
   }
 };
 
@@ -44,7 +44,6 @@ langBtn.addEventListener('click', () => {
   updateLanguage();
 });
 
-// Элементы управления
 const videoInput = document.getElementById('videoInput');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -58,7 +57,6 @@ const faceToggle = document.getElementById('faceToggle');
 const zoomRange = document.getElementById('zoomRange');
 const zoomGroup = document.getElementById('zoomGroup');
 
-// Обновление значений слайдеров
 blurRange.oninput = () => document.getElementById('blurVal').textContent = blurRange.value + '%';
 speedRange.oninput = () => {
   document.getElementById('speedVal').textContent = speedRange.value + 'x';
@@ -66,24 +64,22 @@ speedRange.oninput = () => {
 };
 fpsRange.oninput = () => document.getElementById('fpsVal').textContent = fpsRange.value + ' FPS';
 zoomRange.oninput = () => document.getElementById('zoomVal').textContent = zoomRange.value + 'x';
+faceToggle.onchange = () => { zoomGroup.style.display = faceToggle.checked ? 'flex' : 'none'; };
 
-faceToggle.onchange = () => {
-  zoomGroup.style.display = faceToggle.checked ? 'flex' : 'none';
-};
-
-// Скрытый видео-элемент
+// Добавляем видео в DOM (невидимо), чтобы Android/iOS не блокировали декодирование кадров
 const video = document.createElement('video');
-video.playsInline = true;
+video.setAttribute('playsinline', '');
+video.setAttribute('webkit-playsinline', '');
 video.muted = true;
 video.loop = true;
+video.style.cssText = 'position:fixed; width:1px; height:1px; opacity:0.01; pointer-events:none; z-index:-1;';
+document.body.appendChild(video);
 
-// Детектор лиц (встроенный в мобильный Chrome/Android/Safari)
 let faceDetector = null;
 if ('FaceDetector' in window) {
   faceDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
 }
 
-// Координаты плавной камеры (Lerp)
 let camX = 0.5, camY = 0.5, targetX = 0.5, targetY = 0.5;
 let lastDetectTime = 0;
 let isRendering = false;
@@ -93,13 +89,19 @@ videoInput.addEventListener('change', (e) => {
   if (!file) return;
   const url = URL.createObjectURL(file);
   video.src = url;
-  video.onloadedmetadata = () => {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+  video.load();
+
+  video.onloadeddata = () => {
+    canvas.width = video.videoWidth || 720;
+    canvas.height = video.videoHeight || 1280;
     placeholder.style.display = 'none';
     canvas.style.display = 'block';
     video.playbackRate = parseFloat(speedRange.value);
-    video.play();
+    
+    video.play().catch(() => {
+      statusText.textContent = "Нажмите «Пауза / Старт» для запуска";
+    });
+
     if (!isRendering) {
       isRendering = true;
       renderLoop();
@@ -109,7 +111,12 @@ videoInput.addEventListener('change', (e) => {
 
 document.getElementById('playPauseBtn').onclick = () => {
   if (!video.src) return;
-  video.paused ? video.play() : video.pause();
+  if (video.paused) {
+    video.play();
+    statusText.textContent = "";
+  } else {
+    video.pause();
+  }
 };
 
 async function detectFace() {
@@ -119,10 +126,10 @@ async function detectFace() {
     return;
   }
   const now = performance.now();
-  if (now - lastDetectTime < 120) return; // Оптимизация под мобильный процессор
+  if (now - lastDetectTime < 120) return;
   lastDetectTime = now;
 
-  if (faceDetector) {
+  if (faceDetector && video.readyState >= 2) {
     try {
       const faces = await faceDetector.detect(video);
       if (faces.length > 0) {
@@ -132,21 +139,18 @@ async function detectFace() {
       }
     } catch (err) {}
   } else {
-    // Плавный фокус на верхнюю центральную треть (портретная зона), если API недоступно
     targetX = 0.5;
     targetY = 0.38;
   }
 }
 
 function renderLoop() {
-  if (!video.paused && !video.ended) {
+  if (video.readyState >= 2 && !video.paused && !video.ended) {
     detectFace();
 
-    // Плавная инерция камеры (слежение за лицом)
     camX += (targetX - camX) * 0.08;
     camY += (targetY - camY) * 0.08;
 
-    // Расчет Motion Blur и межкадровой интерполяции (FPS Boost)
     const blurStrength = parseInt(blurRange.value) / 100;
     const fpsFactor = parseInt(fpsRange.value) / 60;
     const alpha = Math.max(0.15, (1 - blurStrength) / fpsFactor);
@@ -160,7 +164,6 @@ function renderLoop() {
     let sx = camX * canvas.width - sw / 2;
     let sy = camY * canvas.height - sh / 2;
 
-    // Ограничение краев, чтобы не было черных полос при зуме
     sx = Math.max(0, Math.min(canvas.width - sw, sx));
     sy = Math.max(0, Math.min(canvas.height - sh, sy));
 
@@ -170,23 +173,50 @@ function renderLoop() {
   requestAnimationFrame(renderLoop);
 }
 
-// Экспорт готового видео
+// Автоподбор поддерживаемого формата записи для мобильных устройств
+function getSupportedMimeType() {
+  const types = [
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ];
+  for (const t of types) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+  }
+  return '';
+}
+
 const exportBtn = document.getElementById('exportBtn');
 exportBtn.onclick = () => {
   if (!video.src) return;
-  const targetFps = parseInt(fpsRange.value);
-  const stream = canvas.captureStream(targetFps);
-  const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' });
-  const chunks = [];
+  const mimeType = getSupportedMimeType();
+  if (!mimeType) {
+    statusText.textContent = i18n[currentLang].errRec;
+    return;
+  }
 
-  recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+  const targetFps = Math.min(60, parseInt(fpsRange.value));
+  const stream = canvas.captureStream(targetFps);
+  const recorder = new MediaRecorder(stream, { mimeType });
+  const chunks = [];
+  const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+
+  recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
   recorder.onstop = () => {
-    const blob = new Blob(chunks, { type: 'video/webm' });
+    const blob = new Blob(chunks, { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    document.body.appendChild(a);
+    a.style.display = 'none';
     a.href = url;
-    a.download = `MotionFX_${targetFps}fps.webm`;
+    a.download = `MotionFX_${targetFps}fps.${ext}`;
     a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1000);
+
     exportBtn.classList.remove('recording');
     statusText.textContent = i18n[currentLang].saved;
     video.loop = true;
@@ -198,7 +228,7 @@ exportBtn.onclick = () => {
   exportBtn.classList.add('recording');
   statusText.textContent = i18n[currentLang].recording;
 
-  recorder.start();
+  recorder.start(200);
   video.play();
   video.onended = () => {
     if (recorder.state === 'recording') recorder.stop();
