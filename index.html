@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MotionFX Mobile Studio</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f0f13" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <style>
+    :root {
+      --bg: #0f0f13;
+      --card: #1a1a24;
+      --accent: #6c5ce7;
+      --accent-glow: rgba(108, 92, 231, 0.4);
+      --text: #ffffff;
+      --muted: #8e8ea0;
+      --border: #2a2a38;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 16px; max-width: 500px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; gap: 16px; }
+    
+    header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+    .logo { font-weight: 800; font-size: 1.2rem; background: linear-gradient(45deg, #a29bfe, #6c5ce7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .lang-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+
+    .preview-box { position: relative; width: 100%; aspect-ratio: 9/16; max-height: 45vh; background: #000; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; }
+    canvas { width: 100%; height: 100%; object-fit: contain; }
+    .placeholder { color: var(--muted); text-align: center; padding: 20px; font-size: 0.9rem; }
+
+    .upload-btn { background: var(--accent); color: #fff; border: none; padding: 14px; border-radius: 12px; font-weight: 600; font-size: 1rem; text-align: center; cursor: pointer; box-shadow: 0 4px 15px var(--accent-glow); display: block; width: 100%; }
+    input[type="file"] { display: none; }
+
+    .controls { background: var(--card); border-radius: 16px; padding: 16px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 16px; }
+    .control-group { display: flex; flex-direction: column; gap: 6px; }
+    .control-header { display: flex; justify-content: space-between; font-size: 0.9rem; font-weight: 500; }
+    .val { color: #a29bfe; font-weight: 700; }
+    
+    input[type="range"] { width: 100%; accent-color: var(--accent); height: 6px; background: var(--border); border-radius: 5px; outline: none; }
+    
+    .toggle-row { display: flex; justify-content: space-between; align-items: center; padding-top: 4px; }
+    .switch { position: relative; display: inline-block; width: 46px; height: 26px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--border); transition: .3s; border-radius: 26px; }
+    .slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; }
+    input:checked + .slider { background-color: var(--accent); }
+    input:checked + .slider:before { transform: translateX(20px); }
+
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-sec { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 12px; border-radius: 12px; font-weight: 600; cursor: pointer; }
+    .btn-rec { background: #e17055; border: none; color: #fff; padding: 12px; border-radius: 12px; font-weight: 600; cursor: pointer; }
+    .btn-rec.recording { background: #d63031; animation: pulse 1.2s infinite; }
+
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+    .status { font-size: 0.8rem; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">MotionFX Studio</div>
+    <button class="lang-btn" id="langBtn">EN / RU</button>
+  </header>
+
+  <div class="preview-box">
+    <div class="placeholder" id="placeholder" data-i18n="uploadHint">Выберите видео из галереи для обработки</div>
+    <canvas id="canvas" style="display:none;"></canvas>
+  </div>
+
+  <label class="upload-btn">
+    <span data-i18n="selectVideo">Выбрать видео</span>
+    <input type="file" id="videoInput" accept="video/*" />
+  </label>
+
+  <div class="controls">
+    <!-- Motion Blur -->
+    <div class="control-group">
+      <div class="control-header">
+        <span data-i18n="motionBlur">Motion Blur (Размытие)</span>
+        <span class="val" id="blurVal">40%</span>
+      </div>
+      <input type="range" id="blurRange" min="0" max="85" value="40" />
+    </div>
+
+    <!-- Slow Motion -->
+    <div class="control-group">
+      <div class="control-header">
+        <span data-i18n="slowMo">Плавное замедление (Скорость)</span>
+        <span class="val" id="speedVal">0.5x</span>
+      </div>
+      <input type="range" id="speedRange" min="0.25" max="1.0" step="0.05" value="0.5" />
+    </div>
+
+    <!-- Target FPS -->
+    <div class="control-group">
+      <div class="control-header">
+        <span data-i18n="fpsBoost">Увеличение FPS (Интерполяция)</span>
+        <span class="val" id="fpsVal">60 FPS</span>
+      </div>
+      <input type="range" id="fpsRange" min="30" max="120" step="30" value="60" />
+    </div>
+
+    <!-- Face Tracking & Auto Zoom -->
+    <div class="toggle-row">
+      <span data-i18n="faceTrack">Авто-фокус и слежение за лицом</span>
+      <label class="switch">
+        <input type="checkbox" id="faceToggle" />
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="control-group" id="zoomGroup" style="display:none;">
+      <div class="control-header">
+        <span data-i18n="zoomLevel">Сила приближения (Зум)</span>
+        <span class="val" id="zoomVal">1.6x</span>
+      </div>
+      <input type="range" id="zoomRange" min="1.2" max="2.5" step="0.1" value="1.6" />
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn-sec" id="playPauseBtn" data-i18n="pause">Пауза / Старт</button>
+    <button class="btn-rec" id="exportBtn" data-i18n="export">Сохранить видео</button>
+  </div>
+
+  <div class="status" id="statusText"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
